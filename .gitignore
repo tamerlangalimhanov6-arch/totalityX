@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# PyInstaller
+build/
+dist/
+*.spec.bak
+
+# Reference sources of SimpleUnlocker (not part of totalityX)
+_reference/
+
+# Local test artifacts
+*.log
+/selftest-report.json
+/selftest-data/
+/selftest-data-*/
+/test_out.txt
+/test_smoke.txt
+/test_selftest.txt
+/test_shots.txt
+/build_out.txt
+
+# Local release archives (uploaded to GitHub Releases, not committed)
+/release/
+
+# Local configuration and secrets (settings live in %LOCALAPPDATA%\totalityX)
+/config.json
+/config.local.json
+.env
+.env.local
+
+# Editors and OS files
+.idea/
+.DS_Store
+Thumbs.db

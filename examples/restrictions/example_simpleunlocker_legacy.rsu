@@ -1,0 +1,7 @@
+{
+  "RestrictionKey": "Software\\Policies\\Microsoft\\Windows\\System",
+  "RestrictionName": "DisableCMD",
+  "RestrictionDescription": "Пример правила в формате SimpleUnlocker: командная строка запрещена политикой",
+  "RestrictionHive": [2147483650],
+  "DisableValue": 0
+}

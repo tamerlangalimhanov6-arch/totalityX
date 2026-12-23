@@ -1,0 +1,8 @@
+{
+  "format": "totalityX-rsu-1",
+  "hives": ["HKLM"],
+  "key": "Software\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+  "name": "NoAutoUpdate",
+  "description": "Пример правила totalityX: автоматическое обновление Windows отключено политикой",
+  "disable_value": 0
+}
