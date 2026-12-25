@@ -26,6 +26,7 @@ ROW_CHECKS: dict[str, list[str]] = {
 # Widgets that must exist on pages without a row assertion.
 WIDGET_CHECKS: dict[str, list[str]] = {
     "dashboard": ["card_cpu"],
+    "autorun": ["tabs", "reg_tabs", "view"],
     "scanner": ["quick_btn", "full_btn", "stop_btn", "zip_chk", "file_btn", "table"],
     "filecheck": ["path_edit", "pick_file_btn", "pick_folder_btn", "check_btn", "stop_btn", "zip_chk",
                   "vt_btn", "vt_open_btn", "files_table", "report_view", "copy_btn", "save_btn"],
@@ -38,6 +39,12 @@ WINDOW_CHECKS: list[str] = [
     "quick_nav_btn", "quick_nav_shortcut", "prev_page_shortcut", "next_page_shortcut",
 ]
 TAB_PAGES = ("processes", "autorun", "network")
+# Secondary tabs visited for each page before returning to the first one (autorun has 3 top-level tabs).
+TAB_VISITS: dict[str, tuple[int, ...]] = {
+    "processes": (1, 0),
+    "autorun": (2, 1, 0),
+    "network": (1, 0),
+}
 
 
 def run_self_test(app, window, report_path: Path) -> int:
@@ -46,9 +53,8 @@ def run_self_test(app, window, report_path: Path) -> int:
     steps: list[tuple[str, str, int]] = []
     for pid in PAGES:
         steps.append(("nav", pid, 0))
-        if pid in TAB_PAGES:
-            steps.append(("tab", pid, 1))
-            steps.append(("tab", pid, 0))
+        for tab_index in TAB_VISITS.get(pid, ()):
+            steps.append(("tab", pid, tab_index))
     steps.append(("wait", "", 0))
 
     state: dict = {"i": 0, "errors": [], "done": False, "started": time.time()}

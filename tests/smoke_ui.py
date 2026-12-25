@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 CHECKS = {
     "dashboard": [("card_cpu", None)],
     "processes": [("proc_table", "rows"), ("svc_table", "rows")],
-    "autorun": [("table", "rows"), ("task_table", "rows")],
+    "autorun": [("table", "rows"), ("task_table", "rows"), ("tabs", None), ("reg_tabs", None), ("view", None)],
     "associations": [("table", "rows")],
     "network": [("hosts_table", "rows"), ("dns_table", "rows"), ("conn_table", "rows")],
     "scanner": [("quick_btn", None), ("full_btn", None), ("stop_btn", None), ("zip_chk", None), ("file_btn", None),
@@ -50,12 +50,16 @@ def main() -> int:
     win.show()
 
     ids = list(PAGES.keys())
+    tab_visits = {
+        "processes": ("1", "0"),
+        "autorun": ("2", "1", "0"),  # tasks, startup folders, registry
+        "network": ("1", "0"),
+    }
     steps: list[tuple[str, str, str | None]] = []
     for pid in ids:
         steps.append(("nav", pid, None))
-        if pid in ("processes", "autorun", "network"):
-            steps.append(("tab", pid, "1"))
-            steps.append(("tab", pid, "0"))
+        for tab_index in tab_visits.get(pid, ()):
+            steps.append(("tab", pid, tab_index))
     steps.append(("wait", "", None))
     state = {"i": 0, "errors": [], "phase": None}
 

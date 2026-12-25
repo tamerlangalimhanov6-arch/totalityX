@@ -31,6 +31,16 @@ RUN_LOCATIONS: list[tuple[str, str, str, bool]] = [
     ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run", r"HKCU\...\Policies\Explorer\Run", True),
 ]
 
+# Separate autorun categories shown as tabs in the UI (Run / RunOnce / Winlogon / …).
+AUTORUN_CATEGORIES: list[tuple[str, str]] = [
+    ("run", "Run"),
+    ("runonce", "RunOnce"),
+    ("winlogon", "Winlogon"),
+    ("appinit", "AppInit_DLLs"),
+    ("policies", "Политики"),
+    ("startup", "Папка автозагрузки"),
+]
+
 WINLOGON_PATH = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
 APPINIT_PATHS = [
     ("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", "AppInit_DLLs"),
@@ -67,6 +77,17 @@ class AutorunItem:
     policy: bool = False
     file_path: str | None = None
     trace: str = ""
+
+    @property
+    def category(self) -> str:
+        """Return the UI category key: run, runonce, winlogon, appinit, policies or startup."""
+        if self.kind == "registry":
+            if self.policy:
+                return "policies"
+            return "runonce" if "runonce" in (self.reg_path or "").lower() else "run"
+        if self.kind in ("winlogon", "appinit", "startup"):
+            return self.kind
+        return "run"
 
 
 def resolve_executable(command: str) -> str | None:
@@ -262,6 +283,20 @@ def get_all_autoruns() -> dict[str, list[AutorunItem]]:
         "winlogon": get_winlogon_autoruns() + get_appinit_autoruns(),
         "startup": get_startup_autoruns(),
     }
+
+
+def get_autoruns_by_category() -> dict[str, list[AutorunItem]]:
+    """Read every autorun source and split entries by category (Run, RunOnce, Winlogon, …)."""
+    groups: dict[str, list[AutorunItem]] = {key: [] for key, _label in AUTORUN_CATEGORIES}
+    items = (
+        get_registry_autoruns()
+        + get_winlogon_autoruns()
+        + get_appinit_autoruns()
+        + get_startup_autoruns()
+    )
+    for item in items:
+        groups.setdefault(item.category, []).append(item)
+    return groups
 
 
 def _delete_reg_value(hive: str, reg_path: str, value_name: str) -> None:

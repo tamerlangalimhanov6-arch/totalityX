@@ -80,7 +80,7 @@ PAGE_KEYWORDS: dict[str, str] = {
     "scanner": "сканер вирусы вредоносные файлы сигнатуры эвристика zip архивы полное быстрое сканирование",
     "filecheck": "проверка файла папки отчёт pe authenticode подпись хэш sha256 md5 zip virus total virustotal",
     "processes": "диспетчер задач процессы службы pid память цп завершить приоритет заморозка",
-    "autorun": "автозапуск автозагрузка run runonce winlogon appinit планировщик задач",
+    "autorun": "автозапуск автозагрузка run runonce winlogon appinit политики папка планировщик задач",
     "restrictions": "ограничения политики реестр правила rsu разблокировать снять",
     "associations": "ассоциации файлов progid расширения команда открытия",
     "cleanup": "очистка диска временные файлы кэш корзина prefetch дампы",

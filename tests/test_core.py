@@ -681,6 +681,99 @@ class AutorunRiskTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# autorun categories (Run / RunOnce / Winlogon / AppInit_DLLs / policies / startup)
+# ---------------------------------------------------------------------------
+
+class AutorunCategoryTests(unittest.TestCase):
+    def _item(self, **kw) -> autorun.AutorunItem:
+        base = dict(name="Test", command="", location="HKCU\\...\\Run", kind="registry", exists=True)
+        base.update(kw)
+        return autorun.AutorunItem(**base)
+
+    def test_category_is_derived_from_kind_and_registry_path(self):
+        cases = [
+            (dict(reg_path=r"Software\Microsoft\Windows\CurrentVersion\Run"), "run"),
+            (dict(reg_path=r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"), "run"),
+            (dict(reg_path=r"Software\Microsoft\Windows\CurrentVersion\RunOnce"), "runonce"),
+            (dict(reg_path=r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce"), "runonce"),
+            (dict(policy=True, reg_path=r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run"),
+             "policies"),
+            (dict(kind="winlogon", reg_path=autorun.WINLOGON_PATH), "winlogon"),
+            (dict(kind="appinit"), "appinit"),
+            (dict(kind="startup"), "startup"),
+        ]
+        for kwargs, expected in cases:
+            self.assertEqual(self._item(**kwargs).category, expected, kwargs)
+        # Missing path on a registry item falls back to the regular Run category.
+        self.assertEqual(autorun.AutorunItem(name="X", command="", location="", kind="registry").category, "run")
+
+    def test_policy_flag_wins_over_registry_path(self):
+        item = self._item(policy=True, reg_path=r"Software\Microsoft\Windows\CurrentVersion\RunOnce")
+        self.assertEqual(item.category, "policies")
+
+    def test_categories_are_declared_in_display_order(self):
+        self.assertEqual([key for key, _label in autorun.AUTORUN_CATEGORIES],
+                         ["run", "runonce", "winlogon", "appinit", "policies", "startup"])
+        self.assertEqual([label for _key, label in autorun.AUTORUN_CATEGORIES],
+                         ["Run", "RunOnce", "Winlogon", "AppInit_DLLs", "Политики", "Папка автозагрузки"])
+
+    def test_get_autoruns_by_category_splits_sources(self):
+        run64 = self._item(name="Run64", location="HKLM\\...\\Run (64-бит)",
+                           reg_path=r"Software\Microsoft\Windows\CurrentVersion\Run")
+        run32 = self._item(name="Run32", location="HKCU\\...\\Run (32-бит)",
+                           reg_path=r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run")
+        once64 = self._item(name="Once64", location="HKLM\\...\\RunOnce (64-бит)",
+                            reg_path=r"Software\Microsoft\Windows\CurrentVersion\RunOnce")
+        once32 = self._item(name="Once32", location="HKCU\\...\\RunOnce (32-бит)",
+                            reg_path=r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce")
+        policy = self._item(name="Pol", location="HKLM\\...\\Policies\\Explorer\\Run", policy=True,
+                            reg_path=r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run")
+        shell = self._item(name="Shell", kind="winlogon", location="HKLM\\...\\Winlogon",
+                           reg_path=autorun.WINLOGON_PATH, value_name="Shell")
+        appinit = self._item(name="AppInit_DLLs", kind="appinit", location="HKLM\\...\\AppInit_DLLs (64-бит)")
+        startup = self._item(name="Tool.lnk", kind="startup", location="Папка автозагрузки (пользователь)",
+                             file_path=r"C:\Users\User\Startup\Tool.lnk")
+        with mock.patch.object(autorun, "get_registry_autoruns",
+                               return_value=[run64, once64, run32, policy, once32]), \
+                mock.patch.object(autorun, "get_winlogon_autoruns", return_value=[shell]), \
+                mock.patch.object(autorun, "get_appinit_autoruns", return_value=[appinit]), \
+                mock.patch.object(autorun, "get_startup_autoruns", return_value=[startup]):
+            groups = autorun.get_autoruns_by_category()
+        self.assertEqual(list(groups), ["run", "runonce", "winlogon", "appinit", "policies", "startup"])
+        self.assertEqual([i.name for i in groups["run"]], ["Run64", "Run32"])
+        self.assertEqual([i.name for i in groups["runonce"]], ["Once64", "Once32"])
+        self.assertEqual([i.name for i in groups["winlogon"]], ["Shell"])
+        self.assertEqual([i.name for i in groups["appinit"]], ["AppInit_DLLs"])
+        self.assertEqual([i.name for i in groups["policies"]], ["Pol"])
+        self.assertEqual([i.name for i in groups["startup"]], ["Tool.lnk"])
+
+    def test_get_autoruns_by_category_keeps_all_keys_when_sources_empty(self):
+        with mock.patch.object(autorun, "get_registry_autoruns", return_value=[]), \
+                mock.patch.object(autorun, "get_winlogon_autoruns", return_value=[]), \
+                mock.patch.object(autorun, "get_appinit_autoruns", return_value=[]), \
+                mock.patch.object(autorun, "get_startup_autoruns", return_value=[]):
+            groups = autorun.get_autoruns_by_category()
+        self.assertEqual({key: len(items) for key, items in groups.items()},
+                         {"run": 0, "runonce": 0, "winlogon": 0, "appinit": 0, "policies": 0, "startup": 0})
+
+    def test_existing_grouped_api_is_unchanged(self):
+        # checkup.py and older callers rely on the registry/winlogon/startup grouping.
+        reg = self._item(name="R")
+        wl = self._item(name="W", kind="winlogon")
+        ai = self._item(name="A", kind="appinit")
+        st = self._item(name="S", kind="startup")
+        with mock.patch.object(autorun, "get_registry_autoruns", return_value=[reg]), \
+                mock.patch.object(autorun, "get_winlogon_autoruns", return_value=[wl]), \
+                mock.patch.object(autorun, "get_appinit_autoruns", return_value=[ai]), \
+                mock.patch.object(autorun, "get_startup_autoruns", return_value=[st]):
+            groups = autorun.get_all_autoruns()
+        self.assertEqual(list(groups), ["registry", "winlogon", "startup"])
+        self.assertEqual([i.name for i in groups["registry"]], ["R"])
+        self.assertEqual([i.name for i in groups["winlogon"]], ["W", "A"])
+        self.assertEqual([i.name for i in groups["startup"]], ["S"])
+
+
+# ---------------------------------------------------------------------------
 # third-party utilities (othersoftware)
 # ---------------------------------------------------------------------------
 

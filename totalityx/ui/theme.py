@@ -418,11 +418,17 @@ QTableCornerButton::section {{ background-color: {c['table_head']}; border: none
 QTabWidget::pane {{ border: none; background: transparent; top: 2px; }}
 QTabBar {{ background: transparent; qproperty-drawBase: 0; }}
 QTabBar::tab {{
-    background: transparent; color: {c['text_muted']}; padding: 8px 16px; font-weight: 600;
+    background: transparent; color: {c['text_muted']}; padding: 8px 16px; font-weight: 700;
     border: none; border-bottom: 2px solid transparent; margin-right: 4px;
 }}
 QTabBar::tab:hover {{ color: #ffffff; }}
 QTabBar::tab:selected {{ color: #ffffff; border-bottom: 2px solid {accent}; }}
+QTabBar#subTabs::tab {{
+    background: transparent; color: {c['text_dim']}; padding: 5px 12px; font-weight: 600;
+    border: none; border-bottom: 2px solid transparent; margin-right: 2px;
+}}
+QTabBar#subTabs::tab:hover {{ color: #ffffff; }}
+QTabBar#subTabs::tab:selected {{ color: #ffffff; border-bottom: 2px solid {accent}; }}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}

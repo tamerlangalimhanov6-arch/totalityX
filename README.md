@@ -16,8 +16,9 @@
 > **English summary:** totalityX is a Russian-language Windows security toolkit for clean-up and recovery
 > after malware and for everyday administration: dashboard, quick check with fixes, offline file/folder
 > scanner, deep file report (PE, Authenticode, ZIP in memory) with optional VirusTotal lookup,
-> autorun/services/tasks/restrictions/network/MBR tools, 7 dark themes, 12 window modes, Ctrl+K section
-> search and a manual GitHub update check. Built with
+> autorun split into SimpleUnlocker-style categories (Registry with Run/RunOnce/Winlogon/AppInit_DLLs/policies
+> sub-tabs, startup folders, Task Scheduler), services, restrictions, network, MBR tools, 7 dark themes,
+> 12 window modes, Ctrl+K section search and a manual GitHub update check. Built with
 > Python and PySide6 for Windows 10/11. Licensed under GNU GPL v2.0; based on ideas and code from
 > SimpleUnlocker (GPL-2.0). Some features require administrator rights and change system settings — use
 > at your own risk.
@@ -104,10 +105,15 @@
   автообновление, завершение процесса, заморозка/разморозка, повышение критичности, смена приоритета,
   открытие расположения файла и свойств. Вкладка «Службы»: список служб Windows, запуск, остановка,
   перезапуск и удаление.
-- **Автозапуск** — вкладка «Автозапуск»: `Run`/`RunOnce` (32- и 64-бит, включая политики), `Winlogon`,
-  `AppInit_DLLs`, папки автозагрузки; эвристическая оценка риска; удаление записи из реестра или перемещение
-  файла из автозагрузки в карантин. Вкладка «Планировщик задач»: просмотр задач, запуск, остановка,
-  включение/отключение и удаление.
+- **Автозапуск** — записи, запускаемые при входе в систему, разделены по категориям в духе SimpleUnlocker.
+  Верхние вкладки: **«Реестр»** с вложенными вкладками `Run`, `RunOnce`, `Winlogon`, `AppInit_DLLs` и
+  «Политики» (`Policies\Explorer\Run`), **«Папка автозагрузки»** (пользовательская и общая папки) и
+  **«Планировщик задач»**. 32-битные ветки `WOW6432Node\...\Run` и `RunOnce` показываются в тех же вкладках
+  `Run`/`RunOnce`, а в колонке «Расположение» у них стоит пометка «(32-бит)». Для каждой категории
+  запоминаются свой поиск, фильтр «Только подозрительные» и выбранная строка; переключение вкладок не
+  пересканирует систему. Эвристическая оценка риска (риск, причины, найден ли файл), удаление записи из
+  реестра или перемещение файла из автозагрузки в карантин. Вкладка «Планировщик задач» загружается при
+  первом открытии: просмотр задач, запуск, остановка, включение/отключение и удаление.
 - **Ограничения** — сканирование и снятие ограничений Windows: 30 базовых правил (диспетчер задач, редактор
   реестра, командная строка, панель управления, `DisallowRun`, отладчики `Image File Execution Options`,
   переназначение клавиш `Scancode Map` и др.), снятие через удаление параметра или установку значения
@@ -280,8 +286,9 @@ RunAsAdmin=false
 ## Тесты и проверка
 
 ```powershell
-# Модульные тесты (без прав администратора, 482 теста: ядро, быстрая проверка, сканер, проверка файла и
-# VirusTotal, шрифты, темы, режимы окна и High-DPI, поиск разделов, проверка обновлений и иконка — tests/test_*.py)
+# Модульные тесты (без прав администратора, 533 теста: ядро, быстрая проверка, сканер, проверка файла и
+# VirusTotal, страница автозапуска, шрифты, темы, режимы окна и High-DPI, поиск разделов, проверка обновлений
+# и иконка — tests/test_*.py)
 .\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -p "test_*.py" -v
 
 # Дымовой тест интерфейса: открывает все 15 разделов, вкладки и ждёт загрузки данных
