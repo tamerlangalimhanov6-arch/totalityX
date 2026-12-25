@@ -27,7 +27,8 @@ CHECKS = {
     "mbr": [("backup_table", None)],
     "tools": [("tp_table", None)],
     "settings": [("theme_combo", None), ("font_combo", None), ("size_combo", None), ("font_preview", None),
-                 ("window_combo", None), ("window_hint", None)],
+                 ("window_combo", None), ("window_hint", None), ("update_btn", None),
+                 ("update_status_label", None), ("update_open_btn", None), ("update_releases_btn", None)],
 }
 
 

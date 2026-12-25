@@ -4,9 +4,10 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QRect, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QDialog, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea,
+    QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .. import __version__
@@ -28,6 +29,7 @@ from .pages.scanner_page import ScannerPage
 from .pages.settings_page import SettingsPage
 from .pages.tools_page import ToolsPage
 from . import window_modes
+from .quick_nav import NavEntry, QuickNavDialog
 from .theme import ACCENTS, apply_theme
 from .widgets import Toast, confirm, make_app_icon
 
@@ -71,6 +73,46 @@ NAV: list[tuple[str, str]] = [
     ("page", "settings"),
 ]
 
+# Extra search terms for the Ctrl+K palette (title, section and page id are matched automatically).
+PAGE_KEYWORDS: dict[str, str] = {
+    "dashboard": "обзор нагрузка цп озу память процессор диски система защита uac defender брандмауэр secure boot",
+    "checkup": "быстрая проверка проверить исправить ограничения политики автозапуск hosts uac defender smartscreen службы задачи",
+    "scanner": "сканер вирусы вредоносные файлы сигнатуры эвристика zip архивы полное быстрое сканирование",
+    "filecheck": "проверка файла папки отчёт pe authenticode подпись хэш sha256 md5 zip virus total virustotal",
+    "processes": "диспетчер задач процессы службы pid память цп завершить приоритет заморозка",
+    "autorun": "автозапуск автозагрузка run runonce winlogon appinit планировщик задач",
+    "restrictions": "ограничения политики реестр правила rsu разблокировать снять",
+    "associations": "ассоциации файлов progid расширения команда открытия",
+    "cleanup": "очистка диска временные файлы кэш корзина prefetch дампы",
+    "network": "сеть hosts хост dns подключения адаптеры сброс кэша интернет",
+    "mbr": "mbr загрузочная запись диск сектор разделы gpt резервная копия",
+    "antiban": "анти баннер антибаннер вымогатели окна полноэкранные",
+    "tools": "утилиты выполнить команду командная строка othersoftware",
+    "journal": "журнал действия логи история событий",
+    "settings": "настройки тема шрифт акцент окно virus total ключ обновления о программе",
+}
+
+
+def page_sections() -> dict[str, str]:
+    """Map every page id to its sidebar section label (ГЛАВНОЕ, СИСТЕМА, …)."""
+    sections: dict[str, str] = {}
+    current = ""
+    for kind, value in NAV:
+        if kind == "section":
+            current = value
+        else:
+            sections[value] = current
+    return sections
+
+
+def build_nav_entries() -> list[NavEntry]:
+    """Entries for the quick navigation palette in sidebar order."""
+    sections = page_sections()
+    return [
+        NavEntry(page_id, title, icon, sections.get(page_id, ""), PAGE_KEYWORDS.get(page_id, ""))
+        for page_id, (title, icon, _cls) in PAGES.items()
+    ]
+
 
 class MainWindow(QMainWindow):
     def __init__(self, cfg: dict):
@@ -81,6 +123,9 @@ class MainWindow(QMainWindow):
         self._initializing = True
         self._window_mode: str | None = None
         self._last_frame_margins: tuple[int, int, int, int] | None = None
+        self._current_page_id: str | None = None
+        self._quick_nav_open = False
+        self._windowed_target: QRect | None = None
 
         self.setWindowFlag(Qt.WindowStaysOnTopHint, bool(cfg.get("always_on_top", False)))
         self.resize(window_modes.NORMAL_WIDTH, window_modes.NORMAL_HEIGHT)
@@ -123,6 +168,32 @@ class MainWindow(QMainWindow):
         pill_row.addStretch(1)
         brand_lay.addLayout(pill_row)
         side.addWidget(brand)
+
+        quick_wrap = QWidget()
+        quick_lay = QVBoxLayout(quick_wrap)
+        quick_lay.setContentsMargins(14, 2, 14, 8)
+        quick_lay.setSpacing(0)
+        self.quick_nav_btn = QPushButton()
+        self.quick_nav_btn.setObjectName("quickNavButton")
+        self.quick_nav_btn.setCursor(Qt.PointingHandCursor)
+        self.quick_nav_btn.setMinimumHeight(34)
+        self.quick_nav_btn.setToolTip("Быстрый переход к разделу (Ctrl+K)")
+        self.quick_nav_btn.setAccessibleName("Поиск разделов")
+        quick_btn_lay = QHBoxLayout(self.quick_nav_btn)
+        quick_btn_lay.setContentsMargins(10, 0, 8, 0)
+        quick_btn_lay.setSpacing(6)
+        quick_text = QLabel("🔎  Поиск разделов…")
+        quick_text.setObjectName("quickNavButtonText")
+        quick_text.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        quick_key = QLabel("Ctrl+K")
+        quick_key.setObjectName("quickNavKeyHint")
+        quick_key.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        quick_btn_lay.addWidget(quick_text)
+        quick_btn_lay.addStretch(1)
+        quick_btn_lay.addWidget(quick_key)
+        self.quick_nav_btn.clicked.connect(self.open_quick_nav)
+        quick_lay.addWidget(self.quick_nav_btn)
+        side.addWidget(quick_wrap)
 
         nav_scroll = QScrollArea()
         nav_scroll.setWidgetResizable(True)
@@ -189,8 +260,21 @@ class MainWindow(QMainWindow):
 
         self.toast = Toast(central)
         self._initializing = False
+        self._install_shortcuts()
         self.apply_config(restart_title=True)
         self.navigate("dashboard")
+
+    def _install_shortcuts(self):
+        """Ctrl+K — quick section search, Ctrl+PgUp / Ctrl+PgDn — previous/next section."""
+        self.quick_nav_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        self.quick_nav_shortcut.setContext(Qt.WindowShortcut)
+        self.quick_nav_shortcut.activated.connect(self.open_quick_nav)
+        self.prev_page_shortcut = QShortcut(QKeySequence("Ctrl+PgUp"), self)
+        self.prev_page_shortcut.setContext(Qt.WindowShortcut)
+        self.prev_page_shortcut.activated.connect(self.navigate_prev)
+        self.next_page_shortcut = QShortcut(QKeySequence("Ctrl+PgDown"), self)
+        self.next_page_shortcut.setContext(Qt.WindowShortcut)
+        self.next_page_shortcut.activated.connect(self.navigate_next)
 
     # ------------------------------------------------------------------
     def _accent(self) -> str:
@@ -278,10 +362,8 @@ class MainWindow(QMainWindow):
         )
         # Quarters can be smaller than the normal minimum size (e.g. 960x516 on 1920x1080),
         # so lower the minimum to the client size just enough to let the preset fit exactly.
-        self.setMinimumSize(
-            min(window_modes.NORMAL_MIN_WIDTH, client.width()),
-            min(window_modes.NORMAL_MIN_HEIGHT, client.height()),
-        )
+        self._windowed_target = None
+        self.setMinimumSize(*window_modes.adaptive_minimum_size(client))
         self.setGeometry(client)
 
     def _schedule_snap_refit(self, mode: str):
@@ -296,19 +378,54 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, refit_snap)
         QTimer.singleShot(120, refit_snap)
 
+    def _place_windowed(self, mode: str):
+        """Center a normal/compact window and keep its outer frame inside the work area.
+
+        On small or high-DPI (125–200%) logical screens the requested preset may be larger than
+        the available work area.  The client rectangle is then reduced by the native frame
+        margins so the title bar and borders stay visible, and the minimum size is lowered just
+        enough to let the window fit.
+        """
+        available = window_modes.primary_available_geometry()
+        client, minimum = window_modes.windowed_client_rect(mode, available, self._frame_margins())
+        self._windowed_target = QRect(client)
+        self.setMinimumSize(*minimum)
+        self.setGeometry(client)
+
+    def _schedule_windowed_refit(self, mode: str):
+        """Reapply normal/compact geometry once native frame margins are known after showing.
+
+        The refit is skipped if the window has been moved or resized since placement, so manual
+        geometry (and unrelated config changes such as switching the theme) never snap it back.
+        """
+        def refit_windowed():
+            try:
+                if self._window_mode != mode or self.isMaximized() or self.isFullScreen():
+                    return
+                target = self._windowed_target
+                if target is None or self.geometry() != target:
+                    self._windowed_target = None  # the user moved/resized the window manually
+                    return
+                self._place_windowed(mode)
+            except RuntimeError:
+                pass  # window already destroyed
+
+        QTimer.singleShot(0, refit_windowed)
+        QTimer.singleShot(120, refit_windowed)
+
     def _apply_window_mode(self, mode: str):
         mode = config_mod.normalize_window_mode(mode)
         self._window_mode = mode
         visible = self.isVisible()
         if mode in ("normal", "compact"):
-            self.setMinimumSize(window_modes.NORMAL_MIN_WIDTH, window_modes.NORMAL_MIN_HEIGHT)
             was_special = visible and (self.isFullScreen() or self.isMaximized())
             if was_special:
                 self.showNormal()
-            self.setGeometry(window_modes.windowed_rect(mode, window_modes.primary_available_geometry()))
+            self._place_windowed(mode)
             if was_special:
                 QTimer.singleShot(0, self._remember_frame_margins)
                 QTimer.singleShot(120, self._remember_frame_margins)
+                self._schedule_windowed_refit(mode)
             return
         if mode in window_modes.SNAP_MODES:
             was_special = visible and (self.isFullScreen() or self.isMaximized())
@@ -319,10 +436,12 @@ class MainWindow(QMainWindow):
                 self._schedule_snap_refit(mode)
             return
         # maximized / fullscreen
-        self.setMinimumSize(window_modes.NORMAL_MIN_WIDTH, window_modes.NORMAL_MIN_HEIGHT)
+        self._windowed_target = None
+        self.setMinimumSize(*window_modes.adaptive_minimum_size(window_modes.primary_available_geometry()))
         if not visible:
             # Open on the primary monitor when show_with_mode() maximizes/shows fullscreen.
-            self.setGeometry(window_modes.normal_rect(window_modes.primary_available_geometry()))
+            available = window_modes.primary_available_geometry()
+            self.setGeometry(window_modes.normal_rect(available))
             return
         if self.isFullScreen():
             self.showNormal()
@@ -340,16 +459,13 @@ class MainWindow(QMainWindow):
             self.showMaximized()
         else:
             if mode in ("normal", "compact"):
-                self.setMinimumSize(window_modes.NORMAL_MIN_WIDTH, window_modes.NORMAL_MIN_HEIGHT)
-                self.setGeometry(window_modes.windowed_rect(mode, window_modes.primary_available_geometry()))
+                self._place_windowed(mode)
                 self.show()
                 QTimer.singleShot(0, self._remember_frame_margins)
+                self._schedule_windowed_refit(mode)
                 return
             outer = window_modes.snap_rect(mode, window_modes.primary_available_geometry())
-            self.setMinimumSize(
-                min(window_modes.NORMAL_MIN_WIDTH, outer.width()),
-                min(window_modes.NORMAL_MIN_HEIGHT, outer.height()),
-            )
+            self.setMinimumSize(*window_modes.adaptive_minimum_size(outer))
             self.setGeometry(outer)
             self.show()
             # Native frame margins are known only after the window is shown. Fit the outer
@@ -401,6 +517,7 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(page)
         page = self.pages[page_id]
         self.stack.setCurrentWidget(page)
+        self._current_page_id = page_id
         btn = self.nav_buttons.get(page_id)
         if btn and not btn.isChecked():
             btn.setChecked(True)
@@ -412,6 +529,46 @@ class MainWindow(QMainWindow):
 
                 get_logger("ui").exception("on_show failed for %s", page_id)
                 self.notify(f"Ошибка раздела: {exc}", "bad")
+
+    def _nav_page_ids(self) -> list[str]:
+        """Page ids in sidebar order (used by quick navigation and Ctrl+PgUp/PgDn)."""
+        return [value for kind, value in NAV if kind == "page"]
+
+    def _navigate_relative(self, delta: int):
+        order = self._nav_page_ids()
+        if not order:
+            return
+        current = self._current_page_id
+        if current not in order:
+            self.navigate(order[0] if delta > 0 else order[-1])
+            return
+        self.navigate(order[(order.index(current) + delta) % len(order)])
+
+    def navigate_prev(self):
+        """Open the previous sidebar section (wraps from the first to the last)."""
+        self._navigate_relative(-1)
+
+    def navigate_next(self):
+        """Open the next sidebar section (wraps from the last to the first)."""
+        self._navigate_relative(1)
+
+    def open_quick_nav(self):
+        """Show the Ctrl+K section search palette and navigate to the chosen page."""
+        if self._quick_nav_open:
+            return
+        self._quick_nav_open = True
+        selected: str | None = None
+        try:
+            dialog = QuickNavDialog(build_nav_entries(), self, current_page=self._current_page_id)
+            try:
+                if dialog.exec() == QDialog.Accepted:
+                    selected = dialog.selected_page
+            finally:
+                dialog.deleteLater()
+        finally:
+            self._quick_nav_open = False
+        if selected and selected in PAGES:
+            self.navigate(selected)
 
     def notify(self, text: str, tone: str = "ok"):
         tone_map = {"ok": "ok", "bad": "bad", "error": "bad", "warn": "warn", "warning": "warn", "info": "info"}

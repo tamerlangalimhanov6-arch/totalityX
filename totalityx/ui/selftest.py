@@ -31,8 +31,12 @@ WIDGET_CHECKS: dict[str, list[str]] = {
                   "vt_btn", "vt_open_btn", "files_table", "report_view", "copy_btn", "save_btn"],
     "mbr": ["backup_table"],
     "tools": ["tp_table"],
-    "settings": ["theme_combo", "font_combo", "size_combo", "font_preview", "window_combo", "window_hint"],
+    "settings": ["theme_combo", "font_combo", "size_combo", "font_preview", "window_combo", "window_hint",
+                 "update_btn", "update_status_label", "update_open_btn", "update_releases_btn"],
 }
+WINDOW_CHECKS: list[str] = [
+    "quick_nav_btn", "quick_nav_shortcut", "prev_page_shortcut", "next_page_shortcut",
+]
 TAB_PAGES = ("processes", "autorun", "network")
 
 
@@ -76,6 +80,9 @@ def run_self_test(app, window, report_path: Path) -> int:
             for attr in attrs:
                 if not hasattr(page, attr):
                     errors.append(f"{pid}.{attr}: элемент не найден")
+        for attr in WINDOW_CHECKS:
+            if not hasattr(window, attr):
+                errors.append(f"window.{attr}: элемент не найден")
 
         # Quick check must have really finished and produced a scope summary.
         quick_check: dict = {}

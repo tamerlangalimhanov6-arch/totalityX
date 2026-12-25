@@ -25,6 +25,8 @@ def main() -> int:
     except Exception:
         pass
 
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QApplication
 
     from totalityx import __version__
@@ -41,6 +43,9 @@ def main() -> int:
         selftest_report = Path(report_arg) if report_arg else Path(tempfile.gettempdir()) / "totalityx_selftest.json"
         sys.argv = [sys.argv[0]]
 
+    # Qt 6 scales the interface automatically on 125–200% Windows displays; fractional factors
+    # are passed through unchanged (no rounding to 100/200%) so text and layout stay crisp.
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName("totalityX")
     app.setApplicationDisplayName("totalityX")

@@ -236,6 +236,91 @@ class WindowModeGeometryTests(unittest.TestCase):
         self.assertEqual(window_modes.WINDOW_MODE_LABELS["compact"], "Компактное окно")
         self.assertIn("1150×740", window_modes.WINDOW_MODE_HINTS["compact"])
 
+    def test_adaptive_minimum_size_fits_small_work_areas(self):
+        self.assertEqual(window_modes.adaptive_minimum_size(QRect(0, 0, 1920, 1040)), (1120, 720))
+        self.assertEqual(window_modes.adaptive_minimum_size(QRect(0, 0, 1536, 824)), (1120, 720))
+        self.assertEqual(window_modes.adaptive_minimum_size(QRect(0, 0, 1280, 680)), (1120, 680))
+        self.assertEqual(window_modes.adaptive_minimum_size(QRect(0, 0, 1097, 585)), (1097, 585))
+        self.assertEqual(window_modes.adaptive_minimum_size(QRect(0, 0, 960, 500)), (960, 500))
+        self.assertEqual(window_modes.adaptive_minimum_size(QRect(0, 0, 0, 0)), (1, 1))
+
+    def test_windowed_client_rect_with_frame_margins_is_centered(self):
+        avail = QRect(0, 0, 1920, 1040)
+        client, minimum = window_modes.windowed_client_rect("normal", avail, (8, 31, 8, 8))
+        self.assertEqual(client, QRect(270, 86, 1380, 890))
+        self.assertEqual(minimum, (1120, 720))
+        outer = QRect(client.x() - 8, client.y() - 31, client.width() + 16, client.height() + 39)
+        self.assertEqual(outer, QRect(262, 55, 1396, 929))
+        # The outer frame (client + native margins) is centered in the work area (±1 px rounding).
+        self.assertLessEqual(abs((outer.x() - avail.x()) - (avail.x() + avail.width() - (outer.x() + outer.width()))), 1)
+        self.assertLessEqual(abs((outer.y() - avail.y()) - (avail.y() + avail.height() - (outer.y() + outer.height()))), 1)
+
+    def test_windowed_client_rect_high_dpi_125_to_200_percent(self):
+        margins = (8, 31, 8, 8)
+        left, top, right, bottom = margins
+        # Typical 1920×1080 panel with Windows display scaling 125 / 150 / 175 / 200% and a
+        # taskbar: logical work area = physical pixels / scale (e.g. 1536×824 at 125%).
+        cases = {
+            "125%": QRect(0, 0, 1536, 824),
+            "150%": QRect(0, 0, 1280, 680),
+            "175%": QRect(0, 0, 1097, 585),
+            "200%": QRect(0, 0, 960, 500),
+        }
+        for scale, avail in cases.items():
+            for mode in ("normal", "compact"):
+                target = window_modes.windowed_rect(mode, avail)
+                client, minimum = window_modes.windowed_client_rect(mode, avail, margins)
+                outer = QRect(client.x() - left, client.y() - top,
+                              client.width() + left + right, client.height() + top + bottom)
+                self.assertTrue(avail.contains(outer), (scale, mode, outer))
+                self.assertEqual(outer.width(), min(target.width() + left + right, avail.width()),
+                                 (scale, mode))
+                self.assertEqual(outer.height(), min(target.height() + top + bottom, avail.height()),
+                                 (scale, mode))
+                gap_left = outer.x() - avail.x()
+                gap_right = avail.x() + avail.width() - (outer.x() + outer.width())
+                self.assertLessEqual(abs(gap_left - gap_right), 1, (scale, mode))
+                gap_top = outer.y() - avail.y()
+                gap_bottom = avail.y() + avail.height() - (outer.y() + outer.height())
+                self.assertLessEqual(abs(gap_top - gap_bottom), 1, (scale, mode))
+                self.assertGreaterEqual(client.width(), minimum[0], (scale, mode))
+                self.assertGreaterEqual(client.height(), minimum[1], (scale, mode))
+                self.assertLessEqual(minimum[0], window_modes.NORMAL_MIN_WIDTH, (scale, mode))
+                self.assertLessEqual(minimum[1], window_modes.NORMAL_MIN_HEIGHT, (scale, mode))
+
+        # 125–150%: the normal window keeps its preset width; only the height is reduced.
+        client_125, min_125 = window_modes.windowed_client_rect("normal", cases["125%"], margins)
+        self.assertEqual((client_125.width(), min_125), (1380, (1120, 720)))
+        self.assertEqual(client_125.height(), 824 - top - bottom)
+        client_150, min_150 = window_modes.windowed_client_rect("normal", cases["150%"], margins)
+        self.assertEqual(client_150, QRect(8, 31, 1264, 641))
+        self.assertEqual(min_150, (1120, 641))
+        # 200%: even the minimum 1120×720 no longer fits and is lowered to the work area.
+        client_200, min_200 = window_modes.windowed_client_rect("normal", cases["200%"], margins)
+        self.assertEqual(client_200, QRect(8, 31, 944, 461))
+        self.assertEqual(min_200, (944, 461))
+        client_200c, min_200c = window_modes.windowed_client_rect("compact", cases["200%"], margins)
+        self.assertEqual(client_200c, client_200)
+        self.assertEqual(min_200c, (944, 461))
+
+    def test_windowed_client_rect_with_odd_work_area_origin(self):
+        avail = QRect(100, 50, 1024, 728)
+        client, minimum = window_modes.windowed_client_rect("normal", avail, (8, 31, 8, 8))
+        self.assertEqual(client, QRect(108, 81, 1008, 689))
+        self.assertEqual(minimum, (1008, 689))
+        self.assertEqual(window_modes.windowed_client_rect("normal", avail), (avail, (1024, 720)))
+
+    def test_windowed_client_rect_tiny_work_area_never_invalid(self):
+        avail = QRect(0, 0, 10, 20)
+        client, minimum = window_modes.windowed_client_rect("normal", avail, (8, 31, 8, 8))
+        self.assertEqual((client.width(), client.height()), (1, 1))
+        self.assertEqual(minimum, (1, 1))
+        self.assertTrue(client.isValid())
+        # Negative margins are treated as zero.
+        self.assertEqual(window_modes.windowed_client_rect("normal", QRect(0, 0, 1920, 1040),
+                                                           (-5, -5, -5, -5)),
+                         (QRect(270, 75, 1380, 890), (1120, 720)))
+
 
 # ---------------------------------------------------------------------------
 # Settings page
@@ -520,6 +605,53 @@ class MainWindowModeTests(WindowModeTestBase):
         win.close()
         self._pump()
         self.assertEqual(config.load_config()["window_mode"], "bottom")
+
+    def test_high_dpi_narrow_work_areas_keep_window_on_screen(self):
+        margins = (8, 31, 8, 8)
+        left, top, right, bottom = margins
+        for avail in (QRect(0, 0, 1536, 824), QRect(0, 0, 1280, 680),
+                      QRect(0, 0, 1097, 585), QRect(0, 0, 960, 500)):
+            with mock.patch.object(window_modes, "primary_available_geometry", return_value=avail), \
+                    mock.patch.object(MainWindow, "_frame_margins", return_value=margins):
+                win = self._make_window()
+                win.show_with_mode()
+                self._pump()
+                geo = win.geometry()
+                outer = QRect(geo.x() - left, geo.y() - top,
+                              geo.width() + left + right, geo.height() + top + bottom)
+                self.assertTrue(avail.contains(outer), (avail, geo, outer))
+                self.assertGreaterEqual(geo.x(), avail.x())
+                self.assertGreaterEqual(geo.y(), avail.y())
+                self.assertLessEqual(win.minimumWidth(), geo.width(), avail)
+                self.assertLessEqual(win.minimumHeight(), geo.height(), avail)
+                self.assertEqual(win.minimumWidth(), min(1120, geo.width()), avail)
+                self.assertEqual(win.minimumHeight(), min(720, geo.height()), avail)
+                self.assertTrue(win.isVisible(), avail)
+                self.assertFalse(win.isMaximized(), avail)
+                self.assertFalse(win.isFullScreen(), avail)
+
+    def test_high_dpi_maximized_minimum_size_is_adaptive(self):
+        avail = QRect(0, 0, 960, 500)
+        with mock.patch.object(window_modes, "primary_available_geometry", return_value=avail):
+            win = self._make_window(dict(config.DEFAULTS, window_mode="maximized"))
+            self.assertEqual(win.minimumSize(), QSize(960, 500))
+            win.config["window_mode"] = "fullscreen"
+            win.apply_config()
+            self._pump()
+            self.assertEqual(win.minimumSize(), QSize(960, 500))
+
+    def test_manual_resize_after_show_is_not_overridden_by_refit(self):
+        win = self._make_window()
+        win.show_with_mode()
+        self._pump()
+        manual = QRect(160, 130, 1280, 790)
+        win.setGeometry(manual)
+        self._pump(5)
+        self.assertEqual(win.geometry(), manual)
+        win.config["accent"] = "cyan"
+        win.apply_config()
+        self._pump(5)
+        self.assertEqual(win.geometry(), manual)
 
 
 if __name__ == "__main__":

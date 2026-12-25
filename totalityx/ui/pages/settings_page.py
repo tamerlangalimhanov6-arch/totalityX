@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 
 from ... import __version__
 from ...core import config as config_mod
-from ...core import paths, virustotal, winapi
+from ...core import paths, updates, virustotal, winapi
 from .. import window_modes
 from ..theme import ACCENT_LABELS, ACCENTS, THEME_DESCRIPTIONS, THEME_LABELS, available_fonts
 from ..widgets import Card, PageHeader, Pill, confirm, make_button
@@ -21,6 +21,8 @@ class SettingsPage(BasePage):
     def __init__(self, main):
         super().__init__(main)
         self._syncing = False
+        self._checking_updates = False
+        self._update_url = ""
 
         header = PageHeader("Настройки", "Параметры интерфейса и поведения totalityX, расположение данных и сведения о программе.")
         self.lay.addWidget(header)
@@ -234,7 +236,8 @@ class SettingsPage(BasePage):
         data_card.add_layout(grid)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        for text, target in (("Открыть данные", paths.data_dir()), ("Открыть резервные копии", paths.backups_dir()),
+        for text, target in (("Открыть папку с данными", paths.data_dir()),
+                             ("Открыть резервные копии", paths.backups_dir()),
                              ("Открыть правила", paths.restrictions_dir())):
             btn = make_button(text, "ghost")
             p = target
@@ -243,6 +246,44 @@ class SettingsPage(BasePage):
         buttons.addStretch(1)
         data_card.add_layout(buttons)
         self.lay.addWidget(data_card)
+
+        # ----------------------- updates -----------------------
+        updates_card = Card(
+            "Обновления",
+            "Проверка последнего опубликованного релиза totalityX на GitHub. При нажатии кнопки отправляется "
+            "один запрос к api.github.com; программа ничего не скачивает и не устанавливает автоматически.",
+        )
+        update_row = QHBoxLayout()
+        update_row.setSpacing(8)
+        self.update_btn = make_button(
+            "Проверить обновления", "primary",
+            "Узнать на GitHub, вышла ли более новая версия totalityX.",
+        )
+        self.update_btn.clicked.connect(self._check_updates)
+        update_row.addWidget(self.update_btn)
+        self.update_open_btn = make_button(
+            "Открыть страницу релиза", "link",
+            "Открыть страницу последнего релиза на GitHub в браузере.",
+        )
+        self.update_open_btn.clicked.connect(self._open_update_release)
+        self.update_open_btn.setVisible(False)
+        update_row.addWidget(self.update_open_btn)
+        self.update_releases_btn = make_button(
+            "Все релизы на GitHub", "link",
+            "Открыть список релизов totalityX на GitHub в браузере.",
+        )
+        self.update_releases_btn.clicked.connect(lambda: self._open_url(updates.RELEASES_PAGE_URL))
+        update_row.addWidget(self.update_releases_btn)
+        update_row.addStretch(1)
+        updates_card.add_layout(update_row)
+        self.update_status_label = QLabel(
+            f"Установлена версия {__version__}. Нажмите «Проверить обновления», чтобы узнать о новых релизах."
+        )
+        self.update_status_label.setObjectName("dim")
+        self.update_status_label.setWordWrap(True)
+        self.update_status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        updates_card.add(self.update_status_label)
+        self.lay.addWidget(updates_card)
 
         # ----------------------- about -----------------------
         about = Card()
@@ -453,6 +494,60 @@ class SettingsPage(BasePage):
         config_mod.save_config(self.main.config)
         self._update_vt_status()
         self.notify("Ключ API VirusTotal удалён", "ok")
+
+    # ------------------------------------------------------------------
+    # Update check (GitHub Releases, manual only)
+    # ------------------------------------------------------------------
+    def _check_updates(self):
+        if self._checking_updates:
+            return
+        self._checking_updates = True
+        self.update_btn.setEnabled(False)
+        self.update_open_btn.setVisible(False)
+        self._update_url = ""
+        self.update_status_label.setText("Проверка обновлений на GitHub…")
+        try:
+            self.run(updates.check_for_update, on_done=self._apply_update_result, on_error=self._on_update_error)
+        except Exception as exc:  # noqa: BLE001 - keep the button usable if the worker cannot start
+            self._finish_update_check()
+            self.update_status_label.setText(f"Не удалось проверить обновления: {exc}")
+
+    def _finish_update_check(self):
+        self._checking_updates = False
+        self.update_btn.setEnabled(True)
+
+    def _apply_update_result(self, result):
+        self._finish_update_check()
+        if not isinstance(result, dict):
+            self._on_update_error("неожиданный формат ответа.")
+            return
+        status = result.get("status")
+        current = str(result.get("current") or __version__)
+        self._update_url = ""
+        self.update_open_btn.setVisible(False)
+        if status == "update":
+            latest = str(result.get("latest") or "")
+            self._update_url = str(result.get("url") or updates.RELEASES_PAGE_URL)
+            self.update_status_label.setText(
+                f"Доступна новая версия {latest} (установлена {current}). Откройте страницу релиза на GitHub, "
+                "скачайте архив вручную и замените файлы программы — автоматическая установка не выполняется."
+            )
+            self.update_open_btn.setText(f"Открыть релиз {latest}")
+            self.update_open_btn.setVisible(True)
+        elif status == "current":
+            self.update_status_label.setText(f"У вас установлена последняя версия totalityX ({current}).")
+        else:
+            error = str(result.get("error") or "неизвестная ошибка")
+            self.update_status_label.setText(f"Не удалось проверить обновления: {error}")
+
+    def _on_update_error(self, message: str):
+        self._finish_update_check()
+        self._update_url = ""
+        self.update_open_btn.setVisible(False)
+        self.update_status_label.setText(f"Не удалось проверить обновления: {message}")
+
+    def _open_update_release(self):
+        self._open_url(self._update_url or updates.RELEASES_PAGE_URL)
 
     def _open_url(self, url: str):
         if not winapi.open_url(url):

@@ -325,6 +325,30 @@ QPushButton[variant="primary"]:hover {{ background-color: {accent_hover}; border
 QPushButton[variant="primary"]:pressed {{ background-color: {accent_pressed}; }}
 QPushButton[variant="primary"]:disabled {{ background-color: {_mix(accent, c['bg'], 0.65)}; border-color: transparent; color: {_mix(accent, '#ffffff', 0.55)}; }}
 QPushButton#elevateButton {{ font-size: 12px; padding: 6px 8px; }}
+QPushButton#quickNavButton {{
+    text-align: left; background-color: {c['bg_input']}; border: 1px solid {c['border']};
+    border-radius: 9px; padding: 0px; font-weight: 500;
+}}
+QPushButton#quickNavButton:hover {{ background-color: {c['bg_card_alt']}; border-color: {accent}; }}
+QPushButton#quickNavButton:pressed {{ background-color: {c['btn_pressed']}; }}
+QLabel#quickNavButtonText {{ color: {c['nav_text']}; font-size: 12px; font-weight: 500; }}
+QLabel#quickNavKeyHint {{
+    color: {c['text_dim']}; font-size: 10px; font-weight: 700; background-color: {c['chip']};
+    border-radius: 5px; padding: 2px 5px;
+}}
+QLineEdit#quickNavInput {{ padding: 9px 12px; font-size: 14px; }}
+QListWidget#quickNavList {{
+    background-color: {c['bg_input']}; border: 1px solid {c['border']}; border-radius: 10px;
+    padding: 6px; outline: 0;
+}}
+QListWidget#quickNavList::item {{ border-radius: 8px; padding: 0px; }}
+QListWidget#quickNavList::item:hover {{ background-color: {c['bg_card_alt']}; }}
+QListWidget#quickNavList::item:selected {{ background-color: {accent_soft_hover}; color: #ffffff; }}
+QWidget#quickNavRow {{ background: transparent; }}
+QLabel#quickNavIcon {{ font-size: 15px; }}
+QLabel#quickNavTitle {{ font-size: 13px; font-weight: 600; color: {c['text']}; }}
+QLabel#quickNavSection {{ font-size: 11px; color: {c['text_dim']}; }}
+QLabel#quickNavHint {{ font-size: 12px; color: {c['text_dim']}; }}
 QPushButton[variant="danger"] {{ background-color: rgba(239, 68, 68, 14%); border-color: rgba(239, 68, 68, 40%); color: #f87171; }}
 QPushButton[variant="danger"]:hover {{ background-color: rgba(239, 68, 68, 26%); border-color: rgba(239, 68, 68, 65%); }}
 QPushButton[variant="success"] {{ background-color: rgba(34, 197, 94, 14%); border-color: rgba(34, 197, 94, 40%); color: #4ade80; }}

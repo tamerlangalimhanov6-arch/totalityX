@@ -317,7 +317,9 @@ def make_scroll(page: QWidget) -> QScrollArea:
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
     area.setWidget(page)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    # On narrow logical screens (high-DPI scaling 150–200% or snapped quarters) some pages are
+    # wider than the viewport: allow horizontal scrolling then instead of clipping the right side.
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     return area
 
 

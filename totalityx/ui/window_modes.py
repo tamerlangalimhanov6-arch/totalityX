@@ -83,6 +83,40 @@ def windowed_rect(mode: str, available: QRect) -> QRect:
     return normal_rect(available)
 
 
+def adaptive_minimum_size(available: QRect) -> tuple[int, int]:
+    """Minimum window size that never exceeds the available area.
+
+    On small or high-DPI logical screens (e.g. 1920×1080 at 150–200% scaling the work area is
+    only 1280×680 or 960×500 logical pixels) the fixed 1120×720 minimum would push the window
+    past the screen edges, so it is lowered to the work-area size.
+    """
+    return (
+        min(NORMAL_MIN_WIDTH, max(1, available.width())),
+        min(NORMAL_MIN_HEIGHT, max(1, available.height())),
+    )
+
+
+def windowed_client_rect(mode: str, available: QRect,
+                         margins: tuple[int, int, int, int] = (0, 0, 0, 0)) -> tuple[QRect, tuple[int, int]]:
+    """Client rectangle and adaptive minimum size for a centered windowed preset.
+
+    ``margins`` is the native frame thickness ``(left, top, right, bottom)`` around the client
+    area.  The outer frame (client + margins) is centered in ``available``; if it does not fit
+    (small or high-DPI logical screen), it is clamped to the work area and the client area is
+    reduced by the frame margins, so the title bar and borders stay on screen.
+    """
+    left, top, right, bottom = (max(0, int(m)) for m in margins)
+    target = windowed_rect(mode, available)
+    outer_w = min(target.width() + left + right, available.width())
+    outer_h = min(target.height() + top + bottom, available.height())
+    client_w = max(1, outer_w - left - right)
+    client_h = max(1, outer_h - top - bottom)
+    x = available.x() + (available.width() - outer_w) // 2 + left
+    y = available.y() + (available.height() - outer_h) // 2 + top
+    client = QRect(x, y, client_w, client_h)
+    return client, (min(NORMAL_MIN_WIDTH, client_w), min(NORMAL_MIN_HEIGHT, client_h))
+
+
 def snap_rect(mode: str, available: QRect) -> QRect:
     """Rectangle of a half/quarter preset inside the available primary-screen area."""
     if mode not in SNAP_MODES:
